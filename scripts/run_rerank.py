@@ -44,11 +44,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--reuse-scores", action="store_true",
                         help="read the saved per-turn LLM scores (results/rerank_scores/) instead of calling the LLM, "
                              "so a committed result can be rebuilt exactly with no API key or cost")
+    parser.add_argument("--overwrite-scores", action="store_true",
+                        help="replace saved per-turn LLM scores for this run name and split; without it the run stops first")
     return parser.parse_args()
 
 
+def scores_dir(run_name: str, split: str) -> Path:
+    return REPO_ROOT / "results" / "rerank_scores" / run_name / split
+
+
 def scores_path(run_name: str, split: str, domain: str) -> Path:
-    return REPO_ROOT / "results" / "rerank_scores" / run_name / split / f"{domain}.json"
+    return scores_dir(run_name, split) / f"{domain}.json"
 
 
 def save_scores(path: Path, meta: dict, scores: dict[str, dict[str, float]]) -> None:
@@ -75,6 +81,15 @@ def main() -> int:
         sys.exit("dev is run once: pass exactly one --alphas value, chosen on train")
     domains = args.domains or list(DOMAINS)
     run_name = args.run_name or f"{args.base_run}+{args.variant}"
+    if args.reuse_scores and args.overwrite_scores:
+        sys.exit("--reuse-scores and --overwrite-scores cannot be combined")
+    existing = sorted(scores_dir(run_name, args.split).glob("*.json"))
+    if existing and not args.reuse_scores and not args.overwrite_scores:  # stop before any LLM call; --sample runs save here too
+        sys.exit(
+            f"saved LLM scores already exist in {scores_dir(run_name, args.split).relative_to(REPO_ROOT)}/ ({len(existing)} files) "
+            "and this run would overwrite them. Use --reuse-scores to rebuild from them, --run-name to save under a new "
+            "name, or --overwrite-scores to replace them."
+        )
     model = resolve_model()
     qrels_by_domain = load_qrels(args.split, domains)
 
