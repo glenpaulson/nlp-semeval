@@ -74,6 +74,48 @@ There are 11 domains: biology, drones, earth_science, economics, hardware, law, 
 
 **Never commit `reteco_data/`.** It is in `.gitignore` because the files are too big for GitHub (100 MB limit per file), anything committed stays in git history forever, and everyone can download identical files with the command above.
 
+## Test-time run (Jan 10)
+
+The hidden test split has no qrels, so every script writes run and query files and skips scoring (it prints `no qrels for test: scoring skipped`). `scripts/make_submission.py` runs the final system end to end: rewrite-v1 and reason-v1 notes (LLM), `rw2+reason+hist` queries, BM25 top 100, LLM reranker (alpha=0.3) on the top 30, then writes and checks `submission/test/<domain>.trec`. It needs `ANTHROPIC_API_KEY`, `LLM_MODEL`, `JAVA_HOME` and `JVM_PATH` in `.env`.
+
+1. Download the test data (re-run the command in step 6; add an `--include` pattern if the test files live elsewhere) and check that it loads:
+
+   ```bash
+   uv run python -c "from src.data import load_turns; print(len(load_turns('test')), 'test turns')"
+   ```
+
+2. Optional free rehearsal on dev without labels (reproduces dev 0.5217, no API calls):
+
+   ```bash
+   uv run python scripts/make_submission.py --split dev --no-eval --reuse-scores
+   ```
+
+3. The test run (the dev rehearsal, with all LLM replies cached, takes about 1.5 minutes; the test run adds the LLM calls):
+
+   ```bash
+   caffeinate -i uv run python scripts/make_submission.py --split test
+   ```
+
+4. Check the files with the official checker:
+
+   ```bash
+   git clone --depth 1 https://github.com/DataScienceUIBK/RETECO.git ../RETECO
+   for d in biology drones earth_science economics hardware law medicalsciences politics psychology robotics sustainable_living; do uv run python ../RETECO/starter_kit/format_checker.py submission/test/$d.trec --corpus reteco_data/track2_recor/$d/documents.jsonl --doc-key doc_id; done
+   ```
+
+5. Commit what the run produced, so the submission can be rebuilt for free: `queries/rewrite-v1/test/`, `queries/reason-v1/test/`, `results/rerank_scores/rw2+reason+hist+rerank-v1/test/`, `results/*_test_report.json` and `submission/test/`.
+
+**Expected LLM cost: about $0.32** for ~200 test turns (estimate from the dev reports: $1.35 for 858 turns, of which the reranker is $1.20).
+
+**Re-running is safe.** Completed LLM calls come from the cache at no cost. If the reranker step stops because test scores are already saved, add `--reuse-scores` (all domains finished) or `--overwrite-scores` (finish a partial run; its completed calls are still cached).
+
+**When the official test format is published, check:**
+
+- where the test conversations are and what the file is called: update `TURNS_FILE` in `src/data.py` if it is not `<domain>/benchmark_test.json`;
+- that test turns have the same fields (`turns`, `turn_id`, `query`, `conversation_history`, with `No previous conversation.` on turn 1) and that the corpus and doc IDs are unchanged;
+- the submission layout: one file or one per domain, how topic IDs must look (they repeat across domains; see the TODO in `scripts/make_submission.py`), run ID rules (`RUN_ID`), run depth (`DEPTH`, now 100) and the column separator;
+- how many runs a team may submit, and run the organisers' own checker on the final files.
+
 ## Daily use
 
 - **Run a script:** `uv run python path/to/script.py`, or activate the environment once with `source .venv/bin/activate`.

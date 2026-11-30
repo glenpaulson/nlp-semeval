@@ -23,7 +23,13 @@ DOMAINS: tuple[str, ...] = (
     "sustainable_living",
 )
 
-SPLITS: tuple[str, ...] = ("train", "dev")
+SPLITS: tuple[str, ...] = ("train", "dev", "test")
+TURNS_FILE = "{domain}/benchmark_{split}.json"  # conversations, relative to DATA_DIR; the one place to change if the test layout differs
+QRELS_FILE = "{domain}/qrels_{split}.txt"  # relevance labels, relative to DATA_DIR; the hidden test split has none
+
+
+class NoQrelsError(FileNotFoundError):
+    """Raised when a split has no relevance labels (e.g. the hidden test split); labels are never invented."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +78,9 @@ def load_turns(split: str, domains: str | Iterable[str] | None = None) -> list[T
     _check_split(split)
     turns: list[Turn] = []
     for domain in _resolve_domains(domains):
-        path = DATA_DIR / domain / f"benchmark_{split}.json"
+        path = DATA_DIR / TURNS_FILE.format(domain=domain, split=split)
+        if not path.is_file():
+            raise FileNotFoundError(f"no {split} conversations at {path}; if the official layout differs, update TURNS_FILE")
         with path.open(encoding="utf-8") as fh:
             conversations = json.load(fh)
         for conv in conversations:
@@ -92,15 +100,32 @@ def load_turns(split: str, domains: str | Iterable[str] | None = None) -> list[T
     return turns
 
 
+def has_qrels(split: str, domains: str | Iterable[str] | None = None) -> bool:
+    """Return True if every requested domain has a qrels file for the split."""
+    _check_split(split)
+    return all((DATA_DIR / QRELS_FILE.format(domain=d, split=split)).is_file() for d in _resolve_domains(domains))
+
+
+def scoring_skip_reason(split: str, domains: str | Iterable[str] | None = None, no_eval: bool = False) -> str | None:
+    """Return why scoring is skipped (--no-eval, or a split without qrels), or None when runs can be scored."""
+    if no_eval:
+        return f"--no-eval: scoring skipped for {split}"
+    if not has_qrels(split, domains):
+        return f"no qrels for {split}: scoring skipped"
+    return None
+
+
 def load_qrels(
     split: str, domains: str | Iterable[str] | None = None
 ) -> dict[str, dict[str, dict[str, int]]]:
-    """Return {domain: {topic_id: {doc_id: relevance}}}; each inner dict is pytrec_eval qrels."""
+    """Return {domain: {topic_id: {doc_id: relevance}}}; raise NoQrelsError for a split without labels."""
     _check_split(split)
     qrels: dict[str, dict[str, dict[str, int]]] = {}
     for domain in _resolve_domains(domains):
         domain_qrels: dict[str, dict[str, int]] = {}
-        path = DATA_DIR / domain / f"qrels_{split}.txt"
+        path = DATA_DIR / QRELS_FILE.format(domain=domain, split=split)
+        if not path.is_file():
+            raise NoQrelsError(f"no qrels for {split} ({path} not found): this split cannot be scored")
         with path.open(encoding="utf-8") as fh:
             for lineno, line in enumerate(fh, 1):
                 if not line.strip():

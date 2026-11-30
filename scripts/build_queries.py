@@ -7,7 +7,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from src.data import DOMAINS, SPLITS, Turn, load_turns, normalize_history  # noqa: E402
+from src.data import DOMAINS, SPLITS, Turn, load_turns, normalize_history, scoring_skip_reason  # noqa: E402
 from src.queries import history_query, read_tsv, validate_tsv, write_tsv  # noqa: E402
 from src.rewrite import single_line  # noqa: E402
 
@@ -37,11 +37,14 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--split", required=True, choices=SPLITS)
     parser.add_argument("--variants", nargs="+", choices=list(VARIANTS), default=list(VARIANTS))
+    parser.add_argument("--no-eval", action="store_true", help="accepted for a uniform pipeline; this script never scores")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
+    if skip := scoring_skip_reason(args.split, no_eval=args.no_eval):
+        print(skip)
     failed = False
     for variant in args.variants:
         sources, build = VARIANTS[variant]

@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from eval_queries import mean_ndcg10, read_run, write_run  # noqa: E402
 
-from src.data import DOMAINS, SPLITS, iter_corpus, load_qrels, load_turns  # noqa: E402
+from src.data import DOMAINS, SPLITS, iter_corpus, load_qrels, load_turns, scoring_skip_reason  # noqa: E402
 from src.llm import LLMError, complete_many, resolve_model, usage_summary  # noqa: E402
 from src.rerank import TOP_K, build_messages, fuse, parse_scores  # noqa: E402
 
@@ -46,6 +46,7 @@ def parse_args() -> argparse.Namespace:
                              "so a committed result can be rebuilt exactly with no API key or cost")
     parser.add_argument("--overwrite-scores", action="store_true",
                         help="replace saved per-turn LLM scores for this run name and split; without it the run stops first")
+    parser.add_argument("--no-eval", action="store_true", help="write runs only, no scoring (automatic for splits without qrels)")
     return parser.parse_args()
 
 
@@ -73,12 +74,30 @@ def cost_usd(input_tokens: int, output_tokens: int) -> float:
     return round(input_tokens * PRICE_IN / 1e6 + output_tokens * PRICE_OUT / 1e6, 6)
 
 
+def write_scores_csv(args, domains, run_name, suffix, bm25_scores, per_alpha) -> Path:
+    """Print the macro nDCG@10 per alpha and write results/<run>_<split>[_sample<N>].csv."""
+    scored = [d for d in domains if d in bm25_scores]
+    macro_bm25 = sum(bm25_scores.values()) / len(scored)
+    rows = [{"setting": "bm25 (no rerank)", **{d: round(bm25_scores[d], 6) for d in scored}, "macro": round(macro_bm25, 6)}]
+    for alpha in args.alphas:
+        macro = sum(per_alpha[alpha].values()) / len(scored)
+        rows.append({"setting": f"alpha={alpha:g}", **{d: round(per_alpha[alpha][d], 6) for d in scored}, "macro": round(macro, 6)})
+        print(f"alpha={alpha:g}: macro nDCG@10 {macro:.4f} (BM25 {macro_bm25:.4f}, {macro - macro_bm25:+.4f})")
+    out = REPO_ROOT / "results" / f"{run_name}_{args.split}{suffix}.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    return out
+
+
 def main() -> int:
     args = parse_args()
     if not 0 <= min(args.alphas) <= max(args.alphas) <= 1:
         sys.exit("--alphas must be in [0, 1]")
-    if args.split == "dev" and len(args.alphas) != 1:
-        sys.exit("dev is run once: pass exactly one --alphas value, chosen on train")
+    if args.split in ("dev", "test") and len(args.alphas) != 1:
+        sys.exit(f"{args.split} is run once: pass exactly one --alphas value, chosen on train")
     domains = args.domains or list(DOMAINS)
     run_name = args.run_name or f"{args.base_run}+{args.variant}"
     if args.reuse_scores and args.overwrite_scores:
@@ -91,7 +110,10 @@ def main() -> int:
             "name, or --overwrite-scores to replace them."
         )
     model = resolve_model()
-    qrels_by_domain = load_qrels(args.split, domains)
+    skip = scoring_skip_reason(args.split, domains, args.no_eval)
+    if skip:
+        print(skip)
+    qrels_by_domain = None if skip else load_qrels(args.split, domains)
 
     chosen: set[tuple[str, str]] | None = None
     if args.sample:
@@ -116,8 +138,9 @@ def main() -> int:
         if not turns:  # a small --sample can leave a domain empty
             print(f"{domain:<20} no sampled turns, skipped")
             continue
-        qrels = {q: r for q, r in qrels_by_domain[domain].items() if q in {t.topic_id for t in turns}}
-        topics_per_domain[domain] = len(qrels)
+        turn_ids = {t.topic_id for t in turns}
+        qrels = None if skip else {q: r for q, r in qrels_by_domain[domain].items() if q in turn_ids}
+        topics_per_domain[domain] = len(turns) if skip else len(qrels)
 
         head = {t.topic_id: [d for d, _ in ranked[t.topic_id][: args.top_k]] for t in turns}
         scores = {}  # topic_id -> {1-based BM25 rank in the head: llm score}
@@ -151,32 +174,23 @@ def main() -> int:
             unparsed += not scores[t.topic_id]
             incomplete += bool(scores[t.topic_id]) and len(scores[t.topic_id]) < n
 
-        bm25_scores[domain] = mean_ndcg10({t.topic_id: dict(ranked[t.topic_id]) for t in turns}, qrels)
-        line = f"{domain:<20} BM25 {bm25_scores[domain]:.4f}"
+        if not skip:
+            bm25_scores[domain] = mean_ndcg10({t.topic_id: dict(ranked[t.topic_id]) for t in turns}, qrels)
+        line = f"{domain:<20} " + ("reranked" if skip else f"BM25 {bm25_scores[domain]:.4f}")
         for alpha in args.alphas:
             fused = {t.topic_id: fuse(ranked[t.topic_id], scores[t.topic_id], alpha, args.top_k) for t in turns}
             path = REPO_ROOT / "runs" / f"{run_name}-a{alpha:g}" / args.split / f"{domain}.trec"
             write_run(path, fused, f"{run_name}-a{alpha:g}")
-            per_alpha[alpha][domain] = mean_ndcg10(read_run(path), qrels)
-            line += f"  a={alpha:g} {per_alpha[alpha][domain]:.4f}"
-        print(f"{line}  turns {len(qrels):>4}  {time.time() - start:5.1f}s", flush=True)
+            if not skip:
+                per_alpha[alpha][domain] = mean_ndcg10(read_run(path), qrels)
+                line += f"  a={alpha:g} {per_alpha[alpha][domain]:.4f}"
+        print(f"{line}  turns {topics_per_domain[domain]:>4}  {time.time() - start:5.1f}s", flush=True)
 
-    scored = [d for d in domains if d in bm25_scores]
-    macro_bm25 = sum(bm25_scores.values()) / len(scored)
-    rows = [{"setting": "bm25 (no rerank)", **{d: round(bm25_scores[d], 6) for d in scored}, "macro": round(macro_bm25, 6)}]
-    for alpha in args.alphas:
-        macro = sum(per_alpha[alpha].values()) / len(scored)
-        rows.append({"setting": f"alpha={alpha:g}", **{d: round(per_alpha[alpha][d], 6) for d in scored}, "macro": round(macro, 6)})
-        print(f"alpha={alpha:g}: macro nDCG@10 {macro:.4f} (BM25 {macro_bm25:.4f}, {macro - macro_bm25:+.4f})")
-
+    out = None
+    if not skip:
+        out = write_scores_csv(args, domains, run_name, suffix, bm25_scores, per_alpha)
     used = {k: usage_summary()[k] - before[k] for k in before}
     cost = cost_usd(used["input_tokens"], used["output_tokens"])
-    out = REPO_ROOT / "results" / f"{run_name}_{args.split}{suffix}.csv"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
     report = {
         "run": run_name, "base_run": args.base_run, "split": args.split, "model": model, "variant": args.variant,
         "top_k": args.top_k, "sample": args.sample, "sample_seed": SAMPLE_SEED if args.sample else None,
@@ -193,7 +207,7 @@ def main() -> int:
             json.dumps(report, indent=2) + "\n", encoding="utf-8"
         )
     print(f"unusable replies {unparsed}, partial {incomplete}; {used}; cost ${cost:.4f}")
-    print(f"wrote {out.relative_to(REPO_ROOT)}")
+    print(f"wrote {out.relative_to(REPO_ROOT)}" if out else f"wrote runs/{run_name}-a*/{args.split}/ (no results CSV: {skip})")
     return 0
 
 

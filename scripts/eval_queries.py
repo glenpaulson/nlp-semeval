@@ -16,7 +16,7 @@ load_dotenv(REPO_ROOT / ".env")  # JAVA_HOME / JVM_PATH from .env (shell values 
 import pytrec_eval  # noqa: E402
 from tqdm import tqdm  # noqa: E402
 
-from src.data import DOMAINS, SPLITS, iter_corpus, load_qrels, load_turns  # noqa: E402
+from src.data import DOMAINS, SPLITS, iter_corpus, load_qrels, load_turns, scoring_skip_reason  # noqa: E402
 from src.queries import history_query, read_tsv  # noqa: E402
 
 TOP_K = 100
@@ -63,6 +63,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--split", choices=SPLITS, help="default: the queries folder name, else dev")
     parser.add_argument("--domains", nargs="+", choices=DOMAINS, help="default: all 11 domains")
     parser.add_argument("--run-name", help="default: the variant folder name, baseline-<kind> or oracle")
+    parser.add_argument("--no-eval", action="store_true", help="write runs only, no scoring (automatic for splits without qrels)")
     return parser.parse_args()
 
 
@@ -137,11 +138,16 @@ def main() -> int:
     args = parse_args()
     run_name, split = resolve_source(args)
     domains = args.domains or list(DOMAINS)
-    qrels_by_domain = load_qrels(split, domains)
+    skip = scoring_skip_reason(split, domains, args.no_eval)
+    if skip and args.oracle:
+        sys.exit("--oracle needs qrels")
+    if skip:
+        print(skip)
+    qrels_by_domain = None if skip else load_qrels(split, domains)
     rows = []
     for domain in domains:
         start = time.time()
-        qrels = qrels_by_domain[domain]
+        qrels = None if skip else qrels_by_domain[domain]
         if args.oracle:
             ranking = oracle_ranking(qrels)
         else:
@@ -158,12 +164,20 @@ def main() -> int:
             }
         path = REPO_ROOT / "runs" / run_name / split / f"{domain}.trec"
         write_run(path, ranking, run_name)
+        if skip:
+            no_query = len({t.topic_id for t in load_turns(split, domain)} - set(ranking))
+            note = f"  WARNING: {no_query} turns have no query and are missing from the run" if no_query else ""
+            print(f"{domain:<20} wrote {len(ranking):>4} turns  {time.time() - start:5.1f}s{note}", flush=True)
+            continue
         score = mean_ndcg10(read_run(path), qrels)
         missing = len(set(qrels) - set(ranking))
         rows.append({"domain": domain, "topics": len(qrels), "missing_topics": missing, "ndcg_cut_10": round(score, 6)})
         note = f"  ({missing} topics missing, scored 0)" if missing else ""
         print(f"{domain:<20} nDCG@10 {score:.4f}  topics {len(qrels):>4}  {time.time() - start:5.1f}s{note}", flush=True)
 
+    if skip:
+        print(f"wrote runs/{run_name}/{split}/ (no results CSV: {skip})")
+        return 0
     macro = sum(r["ndcg_cut_10"] for r in rows) / len(rows)
     rows.append({
         "domain": f"macro_avg ({len(domains)} domains)",
