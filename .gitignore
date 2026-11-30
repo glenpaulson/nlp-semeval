@@ -14,3 +14,4 @@ queries/*+hist/
 runs/rw2+reason+hist/train/
 !runs/rw2+reason+hist+rerank-v1-a0.3/
 runs/rw2+reason+hist+rerank-v1-a0.3/train/
+submission/dev/

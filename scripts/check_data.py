@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.data import DOMAINS, SPLITS, Turn, load_qrels, load_turns, normalize_history  # noqa: E402
+from src.data import DOMAINS, Turn, load_qrels, load_turns, normalize_history  # noqa: E402
 
 EXPECTED_TURNS = {"train": 2113, "dev": 858}
 ALLOWED_TURN_FIELDS = {"topic_id", "domain", "conv_id", "turn_id", "query", "conversation_history"}
@@ -15,8 +15,8 @@ ALLOWED_TURN_FIELDS = {"topic_id", "domain", "conv_id", "turn_id", "query", "con
 turn_fields = {f.name for f in fields(Turn)}
 assert turn_fields == ALLOWED_TURN_FIELDS, f"Turn fields changed: {sorted(turn_fields)}"
 
-counts = {split: {} for split in SPLITS}
-for split in SPLITS:
+counts = {split: {} for split in EXPECTED_TURNS}
+for split in EXPECTED_TURNS:  # labelled splits only; the test split has no qrels
     turns = load_turns(split)
     qrels = load_qrels(split)  # {domain: {topic_id: {doc_id: rel}}}
     assert set(qrels) == set(DOMAINS), f"{split}: qrels domains {sorted(qrels)}"
@@ -42,7 +42,7 @@ print("-" * 43)
 for domain in DOMAINS:
     print(f"{domain:<20}{counts['train'][domain]:>12,}{counts['dev'][domain]:>11,}")
 print("-" * 43)
-totals = {split: sum(counts[split].values()) for split in SPLITS}
+totals = {split: sum(counts[split].values()) for split in EXPECTED_TURNS}
 print(f"{'TOTAL':<20}{totals['train']:>12,}{totals['dev']:>11,}")
 
 for split, expected in EXPECTED_TURNS.items():

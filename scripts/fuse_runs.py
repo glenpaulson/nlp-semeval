@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from eval_queries import REPO_ROOT, TOP_K, mean_ndcg10, read_run, write_run  # noqa: E402
 
-from src.data import DOMAINS, SPLITS, load_qrels  # noqa: E402
+from src.data import DOMAINS, SPLITS, load_qrels, scoring_skip_reason  # noqa: E402
 
 RANK_SCORE_BASE = 1000  # written score = 1000 - rank: distinct integers, so pytrec_eval never breaks ties by doc ID
 
@@ -25,6 +25,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--grid-out", type=Path, help="CSV for a grid search (default results/fusion_grid_<split>.csv)")
     parser.add_argument("--append", action="store_true", help="merge the grid into an existing grid CSV")
     parser.add_argument("--tolerance", type=float, default=0.002, help="plateau rule: max macro gap to the best setting")
+    parser.add_argument("--no-eval", action="store_true", help="write the fused run only, no scoring (automatic without qrels)")
     return parser.parse_args()
 
 
@@ -93,7 +94,12 @@ def main() -> int:
     args = parse_args()
     if any(not 0.0 <= w <= 1.0 for w in args.w) or any(k <= 0 for k in args.k):
         sys.exit("w must be in [0, 1] and k must be > 0")
-    qrels = load_qrels(args.split)
+    skip = scoring_skip_reason(args.split, no_eval=args.no_eval)
+    if skip and (len(args.k) > 1 or len(args.w) > 1):
+        sys.exit(f"a grid search needs qrels ({skip}); pass one --k and one --w")
+    if skip:
+        print(skip)
+    qrels = None if skip else load_qrels(args.split)
     runs = {
         d: (read_ranked(REPO_ROOT / "runs" / args.run_a / args.split / f"{d}.trec"),
             read_ranked(REPO_ROOT / "runs" / args.run_b / args.split / f"{d}.trec"))
@@ -108,8 +114,13 @@ def main() -> int:
         for d in DOMAINS:
             path = REPO_ROOT / "runs" / name / args.split / f"{d}.trec"
             write_run(path, fuse(*runs[d], k, w), name)
+            if skip:
+                continue
             per_domain[d] = mean_ndcg10(read_run(path), qrels[d])
             print(f"{d:<20} nDCG@10 {per_domain[d]:.4f}")
+        if skip:
+            print(f"wrote runs/{name}/{args.split}/ (no results CSV: {skip})")
+            return 0
         out = REPO_ROOT / "results" / f"{name}_{args.split}.csv"
         write_results(out, per_domain, qrels)
         print(f"{'MACRO AVG':<20} nDCG@10 {sum(per_domain.values()) / len(DOMAINS):.4f}\nwrote runs/{name}/{args.split}/ and "

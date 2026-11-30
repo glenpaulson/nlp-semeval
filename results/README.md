@@ -45,6 +45,7 @@ Sources: `final_dev_summary.md`, `final_fusion_dev_summary.md`, `rerank_dev_summ
 
 - BM25 `rw2+reason+hist`, fusion k1-w0.6 and `top5.jsonl`: the "How to regenerate" section of `final_fusion_dev_summary.md` (tested from a fresh clone).
 - Reranker (dev 0.5217): "Reproduce the reranker result" in the main `README.md` (`run_rerank.py ... --reuse-scores`, no API key or cost).
+- Final system for any split: `scripts/make_submission.py` (test-time mode verified on dev without labels; see `validation_report.md` and `SETUP.md` "Test-time run").
 
 ## Where to find what
 

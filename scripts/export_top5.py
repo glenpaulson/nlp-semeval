@@ -19,7 +19,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from src.data import DOMAINS, SPLITS, iter_corpus, load_turns
+from src.data import DOMAINS, SPLITS, iter_corpus, load_turns, scoring_skip_reason
 
 TOP_N = 5
 
@@ -41,7 +41,10 @@ def main():
     parser = argparse.ArgumentParser(description="Export the top-5 passages of a run as JSONL.")
     parser.add_argument("run", help="run name, i.e. a folder under runs/")
     parser.add_argument("--split", choices=SPLITS, required=True)
+    parser.add_argument("--no-eval", action="store_true", help="accepted for a uniform pipeline; this script never scores")
     args = parser.parse_args()
+    if skip := scoring_skip_reason(args.split, no_eval=args.no_eval):
+        print(skip)
 
     run_dir = REPO_ROOT / "runs" / args.run / args.split
     out_file = run_dir / "top5.jsonl"

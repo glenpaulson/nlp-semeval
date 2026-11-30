@@ -30,7 +30,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from eval_queries import BASELINE_NAMES, REPO_ROOT, TOP_K, baseline_queries, mean_ndcg10, read_queries, write_run
 
-from src.data import DOMAINS, SPLITS, iter_corpus, load_qrels
+from src.data import DOMAINS, SPLITS, iter_corpus, load_qrels, scoring_skip_reason
 
 MODEL_NAME = "BAAI/bge-small-en-v1.5"
 RUN_SUFFIX = "dense-bge-small"
@@ -107,6 +107,7 @@ def main():
     parser.add_argument("--split", choices=SPLITS, required=True)
     parser.add_argument("--domains", nargs="+", choices=DOMAINS, default=list(DOMAINS),
                         help="only for quick tests, the macro average needs all 11")
+    parser.add_argument("--no-eval", action="store_true", help="write runs only, no scoring (automatic for splits without qrels)")
     args = parser.parse_args()
     if not args.queries and not args.baseline:
         parser.error("give a queries folder and/or --baseline")
@@ -116,7 +117,10 @@ def main():
     sources += [(BASELINE_NAMES[kind], None, kind) for kind in args.baseline]
 
     model = load_model()
-    qrels = load_qrels(args.split, args.domains)
+    skip = scoring_skip_reason(args.split, args.domains, args.no_eval)
+    if skip:
+        print(skip)
+    qrels = None if skip else load_qrels(args.split, args.domains)
     scores = {name: {} for name, _, _ in sources}  # scores[source][domain] = nDCG@10
 
     for domain in args.domains:
@@ -134,12 +138,15 @@ def main():
             ranking = search(doc_vectors, query_vectors, doc_ids, qids)
             run_name = f"{name}__{RUN_SUFFIX}"
             write_run(REPO_ROOT / "runs" / run_name / args.split / f"{domain}.trec", ranking, run_name)
-            run = {qid: dict(docs) for qid, docs in ranking.items()}
-            scores[name][domain] = mean_ndcg10(run, qrels[domain])
+            if not skip:
+                run = {qid: dict(docs) for qid, docs in ranking.items()}
+                scores[name][domain] = mean_ndcg10(run, qrels[domain])
 
-        summary = "  ".join(f"{name} {scores[name][domain]:.4f}" for name, _, _ in sources)
+        summary = "runs written" if skip else "  ".join(f"{name} {scores[name][domain]:.4f}" for name, _, _ in sources)
         print(f"{domain:<20} {summary}  ({time.time() - start_time:.0f}s)", flush=True)
 
+    if skip:  # no labels: run files only, no results CSV
+        return
     # one results csv per run, same columns as eval_queries.py so compare_runs.py can use it
     print()
     for name, _, _ in sources:

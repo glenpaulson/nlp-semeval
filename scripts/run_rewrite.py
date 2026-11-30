@@ -9,7 +9,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from src.data import DOMAINS, SPLITS, Turn, load_turns  # noqa: E402
+from src.data import DOMAINS, SPLITS, Turn, load_turns, scoring_skip_reason  # noqa: E402
 from src.llm import LLMError, complete_many, resolve_model, usage_summary  # noqa: E402
 from src.queries import validate_tsv, write_tsv  # noqa: E402
 from src.rewrite import (  # noqa: E402
@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--split", default="dev", choices=SPLITS)
     parser.add_argument("--domains", nargs="+", choices=DOMAINS, help="default: all 11 domains")
     parser.add_argument("--limit", type=int, help="first N turns per domain; output goes to <split>-limit<N>/")
+    parser.add_argument("--no-eval", action="store_true", help="accepted for a uniform pipeline; this script never scores")
     return parser.parse_args()
 
 
@@ -93,6 +94,8 @@ def main() -> int:
         sys.exit(f"no template for variant {args.variant!r}: expected {template_path(args.variant)}")
     kind = variant_kind(args.variant)
     domains = args.domains or list(DOMAINS)
+    if skip := scoring_skip_reason(args.split, domains, args.no_eval):
+        print(skip)
     split_dir = args.split if args.limit is None else f"{args.split}-limit{args.limit}"
     out_dir = REPO_ROOT / "queries" / args.variant / split_dir
     all_turns = load_turns(args.split, domains)
@@ -135,8 +138,12 @@ def main() -> int:
         "totals": totals,
     }
     report_path = REPO_ROOT / "results" / f"{args.variant}_{split_dir}_report.json"
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    keep_report = totals["llm_calls"] == 0 and report_path.is_file()  # all from cache: keep the cost report of the run that paid
+    if keep_report:
+        print(f"no API calls (all cached): kept the existing cost report {report_path.relative_to(REPO_ROOT)}")
+    else:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     rule = "-" * (20 + 11 * len(TABLE_COLS) + 8)
     print(f"\n{'domain':<20}" + "".join(f"{c:>11}" for c in TABLE_COLS) + f"{'valid':>8}")
@@ -159,7 +166,8 @@ def main() -> int:
         print(f"\nflagged rate: {totals['flagged']}/{totals['rewritten']} rewritten turns = {totals['flagged_rate']:.1%}")
     print("usage_summary():", usage_summary())
     print(f"estimated cost: ${totals['cost_usd']:.4f} (at ${PRICE_IN:.2f} / ${PRICE_OUT:.2f} per million input / output tokens)")
-    print(f"wrote {len(per_domain)} files to {out_dir.relative_to(REPO_ROOT)}/ and {report_path.relative_to(REPO_ROOT)}")
+    report_note = "kept the existing report" if keep_report else f"wrote {report_path.relative_to(REPO_ROOT)}"
+    print(f"wrote {len(per_domain)} files to {out_dir.relative_to(REPO_ROOT)}/; {report_note}")
     print("validation:", "all domains passed" if totals["valid"] else "FAILED (see INVALID lines)")
     return 0 if totals["valid"] else 1
 
