@@ -26,6 +26,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-eval", action="store_true", help="never score, even on a split with qrels (a rehearsal without labels)")
     parser.add_argument("--reuse-scores", action="store_true", help="rebuild the reranker from saved LLM scores (no reranker API calls)")
     parser.add_argument("--overwrite-scores", action="store_true", help="replace saved reranker scores, e.g. to finish a failed run")
+    parser.add_argument("--reuse-queries", action="store_true", help="keep the committed rewrite and note query files (no LLM calls for queries)")
+    parser.add_argument("--overwrite-queries", action="store_true", help="replace the rewrite and note query files, e.g. to finish a failed run")
     parser.add_argument("--run-id", default=RUN_ID, help=f"run tag for column 6 (default {RUN_ID})")
     return parser.parse_args()
 
@@ -33,7 +35,9 @@ def parse_args() -> argparse.Namespace:
 def step(script: str, *args: str) -> None:
     """Run one pipeline script with this Python interpreter; any failure stops the whole run."""
     print(f"\n=== {script} {' '.join(args)}", flush=True)
-    subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / script), *args], cwd=REPO_ROOT, check=True)
+    result = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / script), *args], cwd=REPO_ROOT)
+    if result.returncode:
+        sys.exit(f"stopped: {script} failed (exit {result.returncode}); see its message above")
 
 
 def write_submission(split: str, run_id: str) -> None:
@@ -90,9 +94,12 @@ def main() -> int:
     args = parse_args()
     if args.reuse_scores and args.overwrite_scores:
         sys.exit("--reuse-scores and --overwrite-scores cannot be combined")
+    if args.reuse_queries and args.overwrite_queries:
+        sys.exit("--reuse-queries and --overwrite-queries cannot be combined")
     split, flags = args.split, ["--no-eval"] if args.no_eval else []
-    step("run_rewrite.py", "--variant", "rewrite-v1", "--split", split, *flags)
-    step("run_rewrite.py", "--variant", "reason-v1", "--split", split, *flags)
+    query_flags = [*flags, *(["--reuse-queries"] if args.reuse_queries else []), *(["--overwrite-queries"] if args.overwrite_queries else [])]
+    step("run_rewrite.py", "--variant", "rewrite-v1", "--split", split, *query_flags)
+    step("run_rewrite.py", "--variant", "reason-v1", "--split", split, *query_flags)
     step("build_queries.py", "--split", split, "--variants", QUERY_VARIANT, *flags)
     step("eval_queries.py", f"queries/{QUERY_VARIANT}/{split}", "--split", split, *flags)
     rerank_flags = [*flags, *(["--reuse-scores"] if args.reuse_scores else []), *(["--overwrite-scores"] if args.overwrite_scores else [])]
