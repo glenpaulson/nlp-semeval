@@ -38,6 +38,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--split", default="dev", choices=SPLITS)
     parser.add_argument("--domains", nargs="+", choices=DOMAINS, help="default: all 11 domains")
     parser.add_argument("--limit", type=int, help="first N turns per domain; output goes to <split>-limit<N>/")
+    parser.add_argument("--reuse-queries", action="store_true",
+                        help="keep the existing query files: check them against the turns and stop, with no LLM calls and nothing written")
+    parser.add_argument("--overwrite-queries", action="store_true",
+                        help="replace existing query files (calls the LLM for anything not cached); without it the run stops first")
     parser.add_argument("--no-eval", action="store_true", help="accepted for a uniform pipeline; this script never scores")
     return parser.parse_args()
 
@@ -88,6 +92,24 @@ def rewrite_domain(turns: list[Turn], variant: str) -> tuple[list[str], dict]:
     return texts, stats
 
 
+def reuse_queries(out_dir: Path, domains: list[str], all_turns: list[Turn], limit: int | None) -> int:
+    """Check the existing query files against the turns; no LLM calls, nothing is written."""
+    failed = False
+    for domain in domains:
+        path = out_dir / f"{domain}.tsv"
+        if not path.is_file():
+            print(f"MISSING {path.relative_to(REPO_ROOT)}")
+            failed = True
+            continue
+        turns = [t for t in all_turns if t.domain == domain][:limit]
+        if problems := validate_tsv(path, turns):
+            print(f"INVALID {path.relative_to(REPO_ROOT)}: {'; '.join(problems)}")
+            failed = True
+    print(f"reused {len(domains)} existing query files in {out_dir.relative_to(REPO_ROOT)}/ (no LLM calls, nothing written):",
+          "FAILED" if failed else "all valid")
+    return 1 if failed else 0
+
+
 def main() -> int:
     args = parse_args()
     if not template_path(args.variant).is_file():
@@ -99,6 +121,17 @@ def main() -> int:
     split_dir = args.split if args.limit is None else f"{args.split}-limit{args.limit}"
     out_dir = REPO_ROOT / "queries" / args.variant / split_dir
     all_turns = load_turns(args.split, domains)
+    if args.reuse_queries and args.overwrite_queries:
+        sys.exit("--reuse-queries and --overwrite-queries cannot be combined")
+    if args.reuse_queries:
+        return reuse_queries(out_dir, domains, all_turns, args.limit)
+    existing = [d for d in domains if (out_dir / f"{d}.tsv").is_file()]
+    if existing and not args.overwrite_queries:  # stop before any LLM call: a rerun costs money and Haiku's text differs each time
+        sys.exit(
+            f"query files already exist in {out_dir.relative_to(REPO_ROOT)}/ ({len(existing)} of {len(domains)} domains) and this run "
+            "would replace them with new LLM output, which costs money and can change committed results. "
+            "Use --reuse-queries to keep them, or --overwrite-queries to replace them."
+        )
 
     per_domain: dict[str, dict] = {}
     for domain in domains:
