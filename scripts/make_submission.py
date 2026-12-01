@@ -10,7 +10,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from src.data import DOMAINS, SPLITS, iter_corpus, load_turns  # noqa: E402
 
-RUN_ID = "teamname-rerank"  # run tag written in column 6 of every submission line
+RUN_ID = "SemEval_Team_5-rerank"  # run tag written in column 6 of every submission line
 QUERY_VARIANT = "rw2+reason+hist"  # BM25 query: rewrite x2 + turn + history + LLM note (chosen on train)
 RERANK_VARIANT = "rerank-v1"  # listwise LLM reranker prompt, prompts/rerank_v1.txt
 ALPHA = 0.3  # LLM weight in the rerank fusion, chosen on a 700-turn train sample

@@ -75,4 +75,4 @@ uv run python scripts/fuse_runs.py rw2+reason+hist rw2+reason+hist__dense-bge-sm
 uv run python scripts/export_top5.py rw2+reason+hist__rrf-bm25-dense-k1-w0.6 --split dev
 ```
 
-Tested 2026-11-26 in a fresh clone with these exact commands (about 2.5 minutes): the query files, BM25 runs, fused runs, `top5.jsonl` and result CSVs were byte-identical to the ones behind this summary. This section was added by hand; re-running `compare_runs.py --prefix final_fusion_dev` rewrites the file without it.
+Tested 2026-11-26 in a fresh clone with these exact commands (about 2.5 minutes): the query files, BM25 runs, fused runs, `top5.jsonl` and result CSVs were byte-identical to the ones behind this summary (on macOS; on Windows the BM25 scores can differ in the last digit, see `validation_report.md` finding 9, with the same nDCG@10). This section was added by hand; re-running `compare_runs.py --prefix final_fusion_dev` rewrites the file without it.
