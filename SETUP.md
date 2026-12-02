@@ -84,10 +84,10 @@ The hidden test split has no qrels, so every script writes run and query files a
    uv run python -c "from src.data import load_turns; print(len(load_turns('test')), 'test turns')"
    ```
 
-2. Optional free rehearsal on dev without labels (reproduces dev 0.5217, no API calls):
+2. Optional free rehearsal on dev without labels (reproduces dev 0.5217, no API calls). `--reuse-queries` keeps the committed rewrites and notes; without it the run stops at the first step, because the query files already exist:
 
    ```bash
-   uv run python scripts/make_submission.py --split dev --no-eval --reuse-scores
+   uv run python scripts/make_submission.py --split dev --no-eval --reuse-queries --reuse-scores
    ```
 
 3. The test run (the dev rehearsal, with all LLM replies cached, takes about 1.5 minutes; the test run adds the LLM calls):
@@ -96,7 +96,9 @@ The hidden test split has no qrels, so every script writes run and query files a
    caffeinate -i uv run python scripts/make_submission.py --split test
    ```
 
-4. Check the files with the official checker:
+   `caffeinate -i` only keeps a Mac awake during the run. On Windows or Linux, leave it out and run `uv run python scripts/make_submission.py --split test`.
+
+4. Check the files with the official checker (the loop is bash; on Windows run it in Git Bash):
 
    ```bash
    git clone --depth 1 https://github.com/DataScienceUIBK/RETECO.git ../RETECO
@@ -107,7 +109,12 @@ The hidden test split has no qrels, so every script writes run and query files a
 
 **Expected LLM cost: about $0.32** for ~200 test turns (estimate from the dev reports: $1.35 for 858 turns, of which the reranker is $1.20).
 
-**Re-running is safe.** Completed LLM calls come from the cache at no cost. If the reranker step stops because test scores are already saved, add `--reuse-scores` (all domains finished) or `--overwrite-scores` (finish a partial run; its completed calls are still cached).
+**Re-running is safe.** Completed LLM calls come from the cache at no cost, as long as you re-run on the same machine (the cache is local). Two steps stop on a re-run instead of replacing saved output:
+
+- the query step (`run_rewrite.py`), because test query files already exist: add `--reuse-queries` if both rewrite and note files are complete for all 11 domains, or `--overwrite-queries` to finish a partial run;
+- the reranker step, because test scores are already saved: add `--reuse-scores` (all domains finished) or `--overwrite-scores` (finish a partial run).
+
+The overwrite flags only re-call the LLM for what isn't cached yet. Don't use them on a different machine: there the cache is empty, so every call is made again and gives different text.
 
 **When the official test format is published, check:**
 
