@@ -21,6 +21,7 @@ nDCG@10, macro-averaged over the 11 domains. Δ and p-value are against BM25 tur
 
 - p = 0.0001 is the smallest value possible with 10,000 permutations (read it as p ≤ 0.0001).
 - Run-to-run variance of the reranker: a full live re-run with fresh LLM calls and the same settings gave 0.5200 (`live-check_dev.csv`) vs 0.5217.
+- Run-to-run variance of the whole pipeline: two fresh end-to-end runs with an empty cache (rewrites, notes and reranker all regenerated) gave 0.5132 and 0.5142, still +0.075 and +0.076 over the baseline; see `fresh_reruns_dev.md` (numbers only, those runs were not kept).
 
 ## Key findings
 
@@ -39,7 +40,7 @@ Sources: `final_dev_summary.md`, `final_fusion_dev_summary.md`, `rerank_dev_summ
 - Metric: nDCG@10 with pytrec_eval, top 100 per turn, averaged per domain, then over the 11 domains.
 - Significance: two-sided paired randomization test vs turn+history over all 858 dev turns, 10,000 sign-flip permutations (seed 2027); the statistic is the macro-averaged difference.
 - LLM: Claude Haiku 5.5 (`anthropic/claude-haiku-5-5`) via LiteLLM, `reasoning_effort=low`, `max_tokens=1024`, at $0.10 / $0.50 per million input / output tokens.
-- Total LLM cost: **$3.7661**, the sum of `cost_usd` in the 8 `*_report.json` files: query rewrites and notes $0.5537 (as totalled in `final_dev_summary.md`), reranker dev $1.1955, reranker 700-turn train sample $0.8218, live re-run $1.1951, and $0 for the 220-turn sample (re-run from the cache, so its original cost is unrecorded). The $0.0037 of smoke tests in `final_dev_summary.md` is not in any report. BM25, dense and fusion make no LLM calls.
+- Total LLM cost: **$3.7661**, the sum of `cost_usd` in the 8 `*_report.json` files: query rewrites and notes $0.5537 (as totalled in `final_dev_summary.md`), reranker dev $1.1955, reranker 700-turn train sample $0.8218, live re-run $1.1951, and $0 for the 220-turn sample (re-run from the cache, so its original cost is unrecorded). The $0.0037 of smoke tests in `final_dev_summary.md` is not in any report. BM25, dense and fusion make no LLM calls. The two fresh end-to-end re-runs add $1.3547 and $1.3593 (`fresh_reruns_dev.md`; they have no report files), so all recorded LLM usage is about **$6.48**.
 
 ## Reproduce
 
@@ -53,6 +54,7 @@ Sources: `final_dev_summary.md`, `final_fusion_dev_summary.md`, `rerank_dev_summ
 - `final_dev_*`: BM25 query variants on dev (table, significance, by turn, summary).
 - `final_fusion_dev_*`: BM25 + dense fusion on dev, including "How to regenerate".
 - `rerank_dev_*`, `rw2+reason+hist+rerank-v1_*`, `live-check_*`: LLM reranker results, train-sample grids and the live re-run.
+- `fresh_reruns_dev.md`: the two fresh end-to-end re-runs of the final system on dev (scores, per-domain, by-turn, significance, cost); numbers only, the run files were not kept.
 - `rerank_scores/`: saved per-turn reranker scores (input for `--reuse-scores`).
 - `fusion_grid_train.csv`: the RRF k/w grid on train (31 settings).
 - `bm25-grid_*_train.csv`, `bm25-tuning*_dev_*`: BM25 k1/b tuning on train and its dev check.
