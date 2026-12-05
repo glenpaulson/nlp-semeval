@@ -55,6 +55,7 @@ Sources: `final_dev_summary.md`, `final_fusion_dev_summary.md`, `rerank_dev_summ
 - `final_fusion_dev_*`: BM25 + dense fusion on dev, including "How to regenerate".
 - `rerank_dev_*`, `rw2+reason+hist+rerank-v1_*`, `live-check_*`: LLM reranker results, train-sample grids and the live re-run.
 - `fresh_reruns_dev.md`: the two fresh end-to-end re-runs of the final system on dev (scores, per-domain, by-turn, significance, cost); numbers only, the run files were not kept.
+- `error_analysis_dev.csv`, `error_analysis_by_domain_dev.csv`: recall at 10/30/100, turns with no relevant passage in the top 30, and turns with nDCG@10 = 0 (overall and per domain) for the baseline, BM25, fusion and the final system on dev; made by `scripts/error_analysis.py` (the numbers in Section 5.5 of the paper).
 - `rerank_scores/`: saved per-turn reranker scores (input for `--reuse-scores`).
 - `fusion_grid_train.csv`: the RRF k/w grid on train (31 settings).
 - `bm25-grid_*_train.csv`, `bm25-tuning*_dev_*`: BM25 k1/b tuning on train and its dev check.
