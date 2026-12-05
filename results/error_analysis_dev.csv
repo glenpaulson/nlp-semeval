@@ -1,0 +1,5 @@
+run,description,turns,recall@10,recall@30,recall@100,turns_no_relevant_in_top30,share_no_relevant_in_top30,turns_ndcg10_zero,share_ndcg10_zero
+baseline-turn-history,official baseline (B2),858,0.613146,0.748258,0.845251,141,0.164336,231,0.269231
+rw2+reason+hist,BM25 with our queries,858,0.693408,0.828276,0.912003,90,0.104895,179,0.208625
+rw2+reason+hist__rrf-bm25-dense-k1-w0.6,BM25 + dense fusion,858,0.728644,0.859475,0.948904,74,0.086247,150,0.174825
+rw2+reason+hist+rerank-v1-a0.3,final system (reranker),858,0.75461,0.828276,0.912003,90,0.104895,133,0.155012
