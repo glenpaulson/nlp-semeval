@@ -64,8 +64,8 @@ Sources: `final_dev_summary.md`, `final_fusion_dev_summary.md`, `rerank_dev_summ
 - `validation_report.md`: end-to-end pipeline validation (findings and fixes).
 - `prompts/rewrite_v1.txt`, `prompts/reason_v1.txt`, `prompts/rerank_v1.txt`: the exact LLM prompts.
 
-## Contributions (draft, team to confirm)
+## Contributions 
 
 - **Rahul:** setup guide, data loader, LLM client, BM25 evaluation, query rewriting + notes, dense runs on Apple GPU, BM25+dense fusion, end-to-end validation, reranker overwrite guard.
-- **Glen:** repo, baseline reproduction, Windows support, BM25 tuning, dense retrieval script, top-5 export.
+- **Glen:** repo, baseline reproduction, Windows support, BM25 tuning, dense retrieval script, top-5 export and final report.
 - **Himanshu:** LLM reranker and its reproducibility (saved scores, `--reuse-scores`, live re-run).
